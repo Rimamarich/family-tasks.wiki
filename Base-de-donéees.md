@@ -1,4 +1,4 @@
-# Base de données V1
+Base de données V1
 
 1. Objectif
 
@@ -569,3 +569,63 @@ Récompenses = objets disponibles
 "rewards" décrit les récompenses possibles.
 
 Les contributions et les obtentions sont gérées séparément.
+
+---
+
+14. Décisions importantes à préserver
+
+Décision 1 — "children" devient "members"
+
+Le terme "members" est utilisé car l'application concerne les membres de la famille et pas uniquement les enfants.
+
+Décision 2 — pas de système de bénéficiaires complexe
+
+Une récompense peut être financée par plusieurs membres.
+
+La V1 ne crée pas de système spécifique pour déterminer automatiquement un bénéficiaire individuel ou familial.
+
+Une note peut être demandée lors de l'obtention si une précision est nécessaire.
+
+Décision 3 — conservation des contributions
+
+Les "reward_contributions" ne sont pas supprimées immédiatement après l'obtention d'une récompense.
+
+La gestion précise de leur archivage sera décidée lors de l'implémentation de la fonction Historique.
+
+Décision 4 — pas d'historique complet des étoiles
+
+Le solde actuel est conservé directement dans "members.stars".
+
+Un historique détaillé des mouvements sera ajouté uniquement si et quand la fonctionnalité Historique le nécessite.
+
+Décision 5 — SQLite
+
+SQLite est utilisé comme base locale car il correspond au besoin d'une application simple, locale et hors ligne.
+
+---
+
+15. État du modèle
+
+Le modèle est considéré comme structure de référence pour la V1, sous réserve des détails techniques d'implémentation de la synchronisation ICS.
+
+7 tables
+
+members
+moments
+tasks
+rewards
+reward_contributions
+redemptions
+config
+
+Aucune table supplémentaire ne doit être créée sans qu'un besoin fonctionnel concret de la V1 le justifie.
+
+La prochaine étape consiste à transformer ce modèle conceptuel en schéma SQLite concret, en définissant notamment :
+
+- les types SQLite ;
+- les clés primaires ;
+- les clés étrangères ;
+- les valeurs par défaut ;
+- les contraintes ;
+- les index nécessaires ;
+- les règles d'intégrité.
