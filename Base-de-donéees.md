@@ -41,6 +41,10 @@ redemptions
 ├── note
 └── created_at
 
+config
+├── parent_pin
+└── ics_url
+
 Logique générale
 
 members
