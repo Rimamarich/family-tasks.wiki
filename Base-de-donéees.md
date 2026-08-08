@@ -1,6 +1,4 @@
-Oui. Je te propose une page de wiki qui ne se contente pas de lister les tables : elle documente aussi les relations, les règles métier et les décisions de conception, afin qu'une autre IA puisse reprendre le projet sans devoir reconstruire notre raisonnement.
-
-Base de données V1
+# Base de données V1
 
 1. Objectif
 
