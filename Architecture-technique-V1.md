@@ -15,12 +15,12 @@
 </ul>
 <p>Ces évolutions ne font pas partie de la V1.</p>
 <hr />
-<h1>2. Architecture retenue</h1>
+<h2>2. Architecture retenue</h2>
 <p>L'architecture V1 repose sur les éléments suivants :</p>
 
 Élément | Choix
 -- | --
-Application | Android native via Flutter
+Application | Android via Flutter
 Langage | Dart
 Interface | Flutter
 Base de données locale | SQLite
@@ -35,21 +35,7 @@ Base de données cloud | Aucune
 
 
 <hr />
-<h1>22. Décision finale</h1>
-<p>Le prototype technique <code>Test</code> a permis de valider l'architecture de développement nécessaire à Family Tasks V1.</p>
-<p>Nous pouvons désormais considérer comme <strong>validés</strong> :</p>
-<ul>
-<li>Flutter ;</li>
-<li>Dart ;</li>
-<li>Android ;</li>
-<li>GitHub Codespaces ;</li>
-<li>compilation APK ;</li>
-<li>installation sur smartphone ;</li>
-<li>installation sur tablette.</li>
-</ul>
-<p>La prochaine étape n'est donc plus de valider l'environnement technique.</p>
-<p><strong>La prochaine étape est de commencer Family Tasks V1 dans le dépôt dédié, avec SQLite et les données de test définies dans le cahier de conception.</strong></p>
-<p>L'objectif reste inchangé :</p>
 <blockquote>
-<p><strong>Construire la plus petite application réellement utile, puis n'ajouter que ce qui se révèle nécessaire.</strong></p>
+<p><strong>Principe architectural : stabilité des données, flexibilité de l'architecture.</strong></p>
 </blockquote>
+<p>L'environnement de développement est maintenant suffisamment validé pour passer du prototype technique au développement de <strong>Family Tasks V1</strong>.</p>
