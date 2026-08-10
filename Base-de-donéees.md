@@ -735,4 +735,3 @@ family-tasks.db
 Base SQLite générée
 </code></pre>
 <p>La base de données V1 et son jeu de données de test sont maintenant en place.</p>
-<p>La prochaine étape consiste à <strong>tester les opérations fondamentales sur cette base</strong> avant de poursuivre le développement de l'interface utilisateur.</p>
