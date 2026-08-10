@@ -103,6 +103,88 @@ color | Couleur associée au membre
 pause | Indique si le membre est actuellement en pause / vacances
 
 
+<hr />
+<h1>4. Table <code>moments</code></h1>
+<p>Représente les différents moments de la journée.</p>
+<pre><code class="language-text">moments
+├── id
+├── name
+└── heure_de_fin
+</code></pre>
+<p>Les moments sont utilisés pour organiser les tâches dans la journée.</p>
+<p>Jeu de données V1 :</p>
+<pre><code class="language-text">Matin          → 10:30
+Temps de midi  → 13:00
+Après-midi     → 18:00
+Soirée         → 19:30
+Fin de soirée  → 21:30
+</code></pre>
+<hr />
+<h1>5. Table <code>tasks</code></h1>
+<p>Représente les occurrences concrètes des tâches provenant de l'ICS.</p>
+<pre><code class="language-text">tasks
+├── id
+├── ics_uid
+├── title
+├── description
+├── member_id
+├── stars
+├── completed
+├── moment_id
+└── task_date
+</code></pre>
+<p>Une ligne <code>tasks</code> représente <strong>une tâche pour un membre et une date donnée</strong>.</p>
+<p>Les tâches ne sont pas créées comme des modèles récurrents dans SQLite.</p>
+<p>Les répétitions sont gérées par l'ICS.</p>
+<hr />
+<h1>6. Table <code>rewards</code></h1>
+<p>Représente les récompenses disponibles.</p>
+<pre><code class="language-text">rewards
+├── id
+├── title
+├── cost
+├── unique_reward
+└── requires_note
+</code></pre>
+<h2>Champs particuliers</h2>
+<h3><code>unique_reward</code></h3>
+<p>Indique si la récompense ne peut être obtenue qu'une seule fois.</p>
+<h3><code>requires_note</code></h3>
+<p>Indique si une note doit être fournie lorsque la récompense est obtenue.</p>
+<hr />
+<h1>7. Table <code>reward_contributions</code></h1>
+<p>Représente les étoiles apportées par les membres au financement d'une récompense.</p>
+<pre><code class="language-text">reward_contributions
+├── id
+├── reward_id
+├── member_id
+├── stars
+└── redemption_id
+</code></pre>
+<p>Une récompense peut être financée par un ou plusieurs membres.</p>
+<p>Une contribution non consommée possède :</p>
+<pre><code class="language-text">redemption_id = NULL
+</code></pre>
+<p>Une contribution utilisée pour obtenir une récompense possède l'identifiant de la <code>redemption</code> correspondante.</p>
+<hr />
+<h1>8. Table <code>redemptions</code></h1>
+<p>Représente une récompense effectivement obtenue.</p>
+<pre><code class="language-text">redemptions
+├── id
+├── reward_id
+├── stars
+├── note
+└── created_at
+</code></pre>
+<p>Le champ <code>stars</code> conserve le coût effectivement payé au moment de l'obtention.</p>
+<hr />
+<h1>9. Table <code>config</code></h1>
+<p>Contient les paramètres globaux nécessaires au fonctionnement de l'application.</p>
+<pre><code class="language-text">config
+├── id
+├── parent_pin
+└── ics_url
+</code></pre>
 <p>La table <code>config</code> ne peut contenir qu'une seule ligne.</p>
 <p>La contrainte utilisée est :</p>
 <pre><code class="language-sql">id INTEGER PRIMARY KEY CHECK (id = 1)
@@ -228,7 +310,10 @@ settings
 <p>Aucune structure supplémentaire ne doit être ajoutée sans besoin fonctionnel démontré.</p>
 <hr />
 <h1>14. Données de test V1</h1>
-<p>Les données de test doivent reproduire les cas fonctionnels importants.</p>
+<p>Les données de test sont définies dans :</p>
+<pre><code class="language-text">database/seed.sql
+</code></pre>
+<p>Elles reproduisent les principaux cas fonctionnels nécessaires à la validation de la V1.</p>
 <h2>Membres</h2>
 <pre><code class="language-text">Marie
 Antoine
@@ -242,21 +327,23 @@ Après-midi     → 18:00
 Soirée         → 19:30
 Fin de soirée  → 21:30
 </code></pre>
-<h2>Cas de tâches à tester</h2>
-<p>Les données de test devront notamment contenir :</p>
+<h2>Cas de tâches testés</h2>
+<p>Le jeu de données contient notamment :</p>
 <ul>
 <li>une tâche attribuée à un seul membre ;</li>
 <li>une tâche attribuée à plusieurs membres ;</li>
-<li>une tâche sans membre explicite ;</li>
+<li>une tâche sans membre explicite, transformée en une tâche par membre ;</li>
 <li>une tâche avec description ;</li>
 <li>une tâche sans description ;</li>
-<li>une tâche terminée ;</li>
-<li>une tâche non terminée ;</li>
+<li>des tâches terminées ;</li>
+<li>des tâches non terminées ;</li>
 <li>deux occurrences du même événement ICS à des dates différentes ;</li>
 <li>différentes valeurs d'étoiles.</li>
 </ul>
-<h2>Cas de récompenses à tester</h2>
-<p>Les données de test devront notamment contenir :</p>
+<p>Les tâches principales utilisent <strong>la date du jour au moment de la génération des données</strong>, afin que le jeu de données reste pertinent lorsque la base est reconstruite.</p>
+<p>Une occurrence supplémentaire est conservée à la date suivante afin de permettre de tester le comportement des occurrences ICS sur plusieurs dates.</p>
+<h2>Cas de récompenses testés</h2>
+<p>Le jeu de données contient notamment :</p>
 <ul>
 <li>une récompense unique ;</li>
 <li>une récompense réutilisable ;</li>
@@ -267,6 +354,7 @@ Fin de soirée  → 21:30
 <li>des contributions encore disponibles ;</li>
 <li>des contributions déjà consommées par une redemption.</li>
 </ul>
+<p>Le jeu de données constitue un <strong>jeu de test fonctionnel</strong>, et non des données réelles de la famille.</p>
 <hr />
 <h1>15. Architecture fonctionnelle de la synchronisation</h1>
 <p>La synchronisation est responsable de transformer les événements ICS en données <code>tasks</code>.</p>
@@ -426,10 +514,16 @@ redemptions.id
 <li>Une tâche terminée est considérée comme figée lors des synchronisations suivantes.</li>
 <li>Les clés étrangères SQLite sont activées avec <code>PRAGMA foreign_keys = ON</code>.</li>
 <li>Aucun système supplémentaire ne doit être ajouté sans besoin fonctionnel démontré.</li>
+<li>Le jeu de données de test est reproductible à partir de <code>database/seed.sql</code>.</li>
+<li>Les données de test utilisant la date de travail sont générées avec la date du jour.</li>
+<li>La base SQLite peut être entièrement reconstruite avec <code>scripts/reset-db.sh</code>.</li>
 </ol>
 <hr />
 <h1>22. Schéma SQL de référence</h1>
-<p>Le schéma SQLite V1 de référence est :</p>
+<p>Le schéma SQLite V1 de référence est conservé dans :</p>
+<pre><code class="language-text">database/schema.sql
+</code></pre>
+<p>Il est actuellement :</p>
 <pre><code class="language-sql">PRAGMA foreign_keys = ON;
 
 CREATE TABLE members (
@@ -501,7 +595,118 @@ CREATE TABLE config (
 );
 </code></pre>
 <hr />
-<h1>23. État du modèle</h1>
+<h1>23. Régénération de la base de données</h1>
+<p>La base SQLite peut être entièrement reconstruite à partir des fichiers sources du projet.</p>
+<p>Les deux fichiers de référence sont :</p>
+<pre><code class="language-text">database/schema.sql
+database/seed.sql
+</code></pre>
+<p>Le script de reconstruction est :</p>
+<pre><code class="language-text">scripts/reset-db.sh
+</code></pre>
+<h2>Fonctionnement</h2>
+<p>L'exécution de :</p>
+<pre><code class="language-bash">bash scripts/reset-db.sh
+</code></pre>
+<p>effectue automatiquement les opérations suivantes :</p>
+<ol>
+<li>suppression de la base SQLite existante ;</li>
+<li>création d'une nouvelle base ;</li>
+<li>exécution de <code>database/schema.sql</code> ;</li>
+<li>injection de <code>database/seed.sql</code> ;</li>
+<li>vérification que les 7 tables attendues ont été créées.</li>
+</ol>
+<p>La base générée est :</p>
+<pre><code class="language-text">family-tasks.db
+</code></pre>
+<p>Aucune suppression manuelle de fichier ou autre opération SQLite n'est nécessaire.</p>
+<h2>Exemple</h2>
+<pre><code class="language-text">$ bash scripts/reset-db.sh
+
+========================================
+ Family Tasks — Reset Database
+========================================
+
+→ Suppression de la base existante...
+✓ Base supprimée
+
+→ Création du schéma SQLite...
+✓ Schéma créé
+
+→ Injection des données de test...
+✓ Données de test injectées
+
+→ Vérification...
+✓ Tables créées : 7
+
+========================================
+ ✓ BASE DE DONNÉES RECONSTRUITE
+========================================
+
+Base : /workspaces/family-tasks/family-tasks.db
+</code></pre>
+<p>La commande peut donc être utilisée chaque fois que l'on souhaite repartir d'une base de test propre.</p>
+<h2>Vérification des données</h2>
+<p>Après reconstruction, le contenu peut être vérifié avec SQLite :</p>
+<pre><code class="language-bash">sqlite3 family-tasks.db &quot;
+SELECT 'members', COUNT(*) FROM members
+UNION ALL
+SELECT 'moments', COUNT(*) FROM moments
+UNION ALL
+SELECT 'tasks', COUNT(*) FROM tasks
+UNION ALL
+SELECT 'rewards', COUNT(*) FROM rewards
+UNION ALL
+SELECT 'redemptions', COUNT(*) FROM redemptions
+UNION ALL
+SELECT 'reward_contributions', COUNT(*) FROM reward_contributions
+UNION ALL
+SELECT 'config', COUNT(*) FROM config;
+&quot;
+</code></pre>
+<p>Le jeu de données V1 actuel produit :</p>
+<pre><code class="language-text">members|4
+moments|5
+tasks|10
+rewards|4
+redemptions|1
+reward_contributions|8
+config|1
+</code></pre>
+<h2>Vérification des tâches</h2>
+<p>Les tâches peuvent notamment être vérifiées avec :</p>
+<pre><code class="language-bash">sqlite3 family-tasks.db &quot;
+SELECT id, ics_uid, title, member_id, completed, task_date
+FROM tasks
+ORDER BY id;
+&quot;
+</code></pre>
+<p>Cette vérification permet notamment de contrôler :</p>
+<ul>
+<li>les membres destinataires ;</li>
+<li>l'état terminé / non terminé ;</li>
+<li>les dates ;</li>
+<li>les différentes occurrences ICS ;</li>
+<li>l'absence de doublons.</li>
+</ul>
+<hr />
+<h1>24. Reproductibilité de l'environnement de données</h1>
+<p>La combinaison suivante constitue la procédure de référence pour reconstruire les données de test :</p>
+<pre><code class="language-text">database/schema.sql
+database/seed.sql
+scripts/reset-db.sh
+</code></pre>
+<p>Le fichier :</p>
+<pre><code class="language-text">family-tasks.db
+</code></pre>
+<p>est la base SQLite générée à partir de ces éléments.</p>
+<p>Ainsi, même si la base locale est supprimée ou corrompue, elle peut être recréée à partir du dépôt sans intervention manuelle.</p>
+<p>La procédure est volontairement simple :</p>
+<pre><code class="language-bash">bash scripts/reset-db.sh
+</code></pre>
+<p>Le script est donc le point d'entrée recommandé pour repartir d'une base propre.</p>
+<hr />
+<h1>25. État du modèle</h1>
 <p>Le modèle de données est considéré comme <strong>la référence de la V1</strong>.</p>
 <pre><code class="language-text">members
 moments
@@ -512,5 +717,22 @@ redemptions
 config
 </code></pre>
 <p>Le modèle reste volontairement minimal.</p>
-<p>La prochaine étape technique consiste à créer le jeu de données de test (<code>seed.sql</code>), puis à tester les opérations fondamentales sur cette base avant de commencer l'interface utilisateur.</p>
-<pre><code></code></pre>
+<p>Les éléments techniques actuellement en place sont :</p>
+<pre><code class="language-text">database/schema.sql
+    ↓
+Schéma SQLite de référence
+
+database/seed.sql
+    ↓
+Jeu de données de test reproductible
+
+scripts/reset-db.sh
+    ↓
+Reconstruction automatique de la base
+
+family-tasks.db
+    ↓
+Base SQLite générée
+</code></pre>
+<p>La base de données V1 et son jeu de données de test sont maintenant en place.</p>
+<p>La prochaine étape consiste à <strong>tester les opérations fondamentales sur cette base</strong> avant de poursuivre le développement de l'interface utilisateur.</p>
