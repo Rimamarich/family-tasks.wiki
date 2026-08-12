@@ -26,18 +26,57 @@ Les trois écrans partagent la même structure de base :
 └─────────────────────────────────┘
 ```
 
-Le **header** et le **menu** sont gérés de manière centralisée dans `app.dart`. Chaque écran ne contient que son contenu propre.
+Le **header** est présent dans chaque écran. Le **menu inférieur** est géré de manière centralisée dans `app.dart`.
 
-En mode compact (hauteur d'écran limitée), le menu inférieur disparaît et un bouton sandwich (☰) apparaît dans le header. Ce bouton ouvre un **tiroir latéral** (Drawer) avec les mêmes options de navigation.
+### Menu inférieur responsive
+
+Le `BottomMenu` est conditionné par un seuil de hauteur défini dans `app.dart` :
+
+```dart
+static const double _limitedHeightThreshold = 550;
+```
+
+Lorsque la hauteur disponible est inférieure à ce seuil (typiquement un téléphone en mode paysage), le menu inférieur disparaît automatiquement. Un bouton sandwich (☰) apparaît dans le header et ouvre un **tiroir latéral** (Drawer) avec les mêmes options de navigation.
+
+Sur les écrans plus hauts (tablette, téléphone en portrait), le menu inférieur reste visible.
+
+### Marges adaptatives pour Réjouissances et Paramètres
+
+Les écrans **Réjouissances** et **Paramètres** utilisent un contenu centré avec une largeur maximale pour éviter un étalement excessif sur les grands écrans :
+
+```dart
+Center(
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 700),
+    child: ListView(...),
+  ),
+),
+```
+
+Sur un téléphone, le contenu prend toute la largeur. Sur une tablette en plein écran, il est centré avec des marges latérales confortables.
 
 ## 3. Navigation
 
 La navigation entre les écrans se fait de deux façons :
 
-1. **Menu inférieur** : 3 icônes avec libellés (Tâches, Réjouissances, Paramètres). L'onglet actif est mis en évidence par la couleur primaire.
+1. **Menu inférieur** : 3 icônes avec libellés (Tâches, Réjouissances, Paramètres). L'onglet actif est mis en évidence par la couleur primaire. Ce menu disparaît automatiquement quand la hauteur d'écran est inférieure à 550 dp.
 2. **Tiroir latéral** : accessible via le bouton sandwich du header en mode compact, ou par glissement depuis le bord gauche.
 
-La navigation est gérée par `app.dart` via un `IndexedStack` qui conserve l'état de chaque écran.
+La navigation est gérée par `app.dart` via un `IndexedStack` qui conserve l'état de chaque écran. Le `LayoutBuilder` de `app.dart` détermine si le menu doit être affiché ou masqué.
+
+### Structure de app.dart
+
+```
+MaterialApp
+  └── Scaffold
+        ├── Drawer (tiroir latéral)
+        ├── SafeArea
+        │     └── LayoutBuilder
+        │           └── Column
+        │                 ├── Expanded → IndexedStack (écran actif)
+        │                 └── if (!isCompact) BottomMenu
+        └── BottomMenu (conditionné)
+```
 
 ## 4. Écran Tâches (family_screen.dart)
 
@@ -77,6 +116,38 @@ Afficher les tâches du jour pour chaque membre de la famille, permettre de les 
 - **Validation** : taper sur une tâche la valide (✅) et ajoute les étoiles au solde du membre. Taper à nouveau la dévalide et retire les étoiles.
 - **Progression** : la barre du header montre la progression de toute la famille (tâches terminées / total).
 - **Navigation horizontale** : un `PageView` permet de faire défiler les colonnes des membres. Un aperçu de la colonne suivante est visible pour indiquer qu'on peut continuer à défiler.
+
+### 4.3.1 Adaptation automatique à la largeur d'écran
+
+L'affichage des colonnes membres s'adapte automatiquement à la largeur disponible, avec deux stratégies distinctes selon l'orientation :
+
+#### Mode portrait
+
+- En dessous de 450 dp de large (téléphone) : **une seule colonne** plein écran, pas d'aperçu.
+- Entre 450 et 900 dp (tablette portrait) : la colonne principale occupe entre 100% et 55% de la largeur, avec un aperçu de plus en plus visible du membre suivant.
+- Au-delà de 900 dp : l'aperçu atteint son maximum (45% de la largeur).
+
+#### Mode paysage
+
+- La largeur cible est de 3,3 colonnes visibles (3 complètes + un aperçu de la 4e), avec une largeur minimale de 260 dp par colonne pour garantir la lisibilité.
+- Cette cible est automatiquement réduite si l'écran est trop étroit ou s'il y a moins de 4 membres.
+
+#### Constantes de réglage
+
+Ces valeurs sont définies en haut de `family_screen.dart` et peuvent être ajustées :
+
+| Constante | Rôle | Valeur |
+|---|---|---|
+| `_landscapeTargetSlots` | Nombre de colonnes visibles en paysage | 3.3 |
+| `_landscapeMinColumnWidth` | Largeur minimale d'une colonne en paysage | 260 dp |
+| `_portraitPeekStartWidth` | Largeur en dessous de laquelle on voit 1 seule colonne | 450 dp |
+| `_portraitPeekFullWidth` | Largeur au-delà de laquelle l'aperçu est maximal | 900 dp |
+| `_portraitMaxPeekFraction` | Pourcentage d'aperçu maximal en portrait | 0.45 (45%) |
+| `_limitedHeightThreshold` | Hauteur en dessous de laquelle le menu disparaît | 550 dp |
+
+#### Gestion du contrôleur
+
+Le `PageController` est recréé uniquement lorsque l'orientation change (portrait ↔ paysage), en conservant la page courante. Cela évite les bugs d'affichage (écran blanc) tout en garantissant une adaptation correcte.
 
 ### 4.4 Popups
 
@@ -417,6 +488,9 @@ Dans les Paramètres, une récompense unique obtenue peut être réactivée. Ell
 | Écran Réjouissances | 🟢 Fonctionnel (données en dur) |
 | Écran Paramètres | 🟢 Fonctionnel (données en dur) |
 | Navigation (menu + tiroir) | 🟢 Fonctionnelle |
+| Menu responsive (hauteur) | 🟢 Fonctionnel |
+| Affichage adaptatif des colonnes | 🟢 Fonctionnel (portrait/paysage, téléphone/tablette) |
+| Marges centrées (Réjouissances, Paramètres) | 🟢 Fonctionnelles |
 | Popup Bravo! | 🟢 Fonctionnelle |
 | Popup Contribution | 🟢 Fonctionnelle |
 | Popup Note (récompense) | 🟢 Fonctionnelle |
