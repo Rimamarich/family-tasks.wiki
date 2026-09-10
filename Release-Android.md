@@ -12,6 +12,8 @@ La procédure est donc principalement automatisée dans :
 
 `scripts/release.sh`
 
+Le script régénère également la base de données de test avant chaque build, afin que l'APK contienne toujours les tâches à la date du jour.
+
 ---
 
 ## 2. Identité de l'application
@@ -68,7 +70,6 @@ La configuration retenue est donc :
 
 ```
 org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError
-
 ```
 
 Cette limite doit rester cohérente avec la taille de la machine Codespaces.
@@ -100,7 +101,6 @@ Le daemon avait été lancé avec `-Xmx8G` sur une machine de 7,8 GiB RAM, 0 GiB
 **Première correction** :
 
 ```
-
 org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError
 ```
 
@@ -122,7 +122,6 @@ flutter clean
 Après une manipulation de l'environnement Codespaces :
 
 ```
-
 bash: flutter: command not found
 ```
 
@@ -158,7 +157,6 @@ Lorsqu'une modification du devcontainer est poussée dans le dépôt, le Codespa
 Après reconstruction, vérifier :
 
 ```
-
 flutter --version
 flutter doctor
 ```
@@ -192,7 +190,12 @@ Le script vérifie automatiquement :
 - la mémoire disponible ;
 - les anciens daemons Gradle.
 
-Puis il lance `flutter build apk --release`.
+Puis il :
+
+1. Régénère la base de données de test à la date du jour (via `scripts/reset-db.sh`) ;
+2. Vérifie que la base contient bien des tâches ;
+3. Copie la base dans `assets/family-tasks.db` ;
+4. Lance `flutter build apk --release`.
 
 Un `flutter doctor` séparé n'est plus une étape nécessaire de la procédure : le script vérifie déjà Flutter et le SDK Android avant de lancer quoi que ce soit de coûteux. `flutter doctor` reste utile ponctuellement, en dépannage, si le script échoue de façon inattendue.
 
@@ -206,7 +209,21 @@ Le script vérifie automatiquement que le fichier existe.
 
 ---
 
-## 10. Ce qu'il ne faut jamais faire
+## 10. Régénération de la base de test
+
+Avant chaque build, `release.sh` :
+
+1. Lance `scripts/reset-db.sh` pour régénérer la base avec la date du jour ;
+2. Vérifie que la base contient bien des tâches ;
+3. Copie la base dans `assets/family-tasks.db`.
+
+Cela garantit que l'APK contient toujours les tâches de test à la date du jour, sans intervention manuelle.
+
+**Note importante** : sur l'appareil Android, la sauvegarde automatique Google peut restaurer les anciennes données d'une application après réinstallation. Pour tester avec une base propre, désactiver la sauvegarde Google pour Family Tasks dans les paramètres Android.
+
+---
+
+## 11. Ce qu'il ne faut jamais faire
 
 Ne jamais :
 
@@ -219,7 +236,7 @@ Ne jamais :
 
 ---
 
-## 11. Ce que nous apprend cette première release
+## 12. Ce que nous apprend cette première release
 
 **1. L'environnement de build fait partie du projet.** Le code seul ne suffit pas. Flutter, Android SDK, Java, Gradle, PATH et mémoire disponible influencent directement la capacité à produire une release. C'est pourquoi la configuration Codespaces est versionnée dans Git.
 
@@ -229,9 +246,11 @@ Ne jamais :
 
 **4. Un échec doit être diagnostiquable.** Les messages "daemon disappeared" et "flutter not found" doivent conduire à deux diagnostics différents. Le script vérifie donc les préconditions avant de lancer un build lourd.
 
+**5. La base de test doit être à jour.** Les tâches de test sont datées du jour où la base est générée. Sans régénération, l'APK contient des tâches obsolètes qui ne s'affichent pas. Le script `release.sh` régénère donc la base automatiquement avant chaque build.
+
 ---
 
-## 12. Principe de maintenance
+## 13. Principe de maintenance
 
 > Une opération que nous devons répéter ne devrait pas dépendre de notre mémoire.
 
@@ -246,14 +265,12 @@ Le wiki est la mémoire du projet. Le script est la procédure reproductible. Le
 
 ---
 
-## 13. Commande à retenir
+## 14. Commande à retenir
 
 Pour une release normale :
 
 ```
-
 bash scripts/release.sh
 ```
 
 C'est la seule commande de release que nous avons vocation à mémoriser.
-```
