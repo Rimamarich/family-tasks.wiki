@@ -406,12 +406,14 @@ Contient :
 - un texte précisant que le reste (réjouissances, messages) est optionnel ;
 - un **switch « Configuration terminée »**.
 
-Ce switch est **l'interrupteur principal de la synchronisation automatique** :
+Ce switch active ou désactive **la synchronisation ICS au lancement de l'application** :
 
 | État | `family_configured` | Effet |
 |---|---|---|
-| Désactivé (orange) | `0` | Synchronisation automatique désactivée |
-| Activé (vert) | `1` | Synchronisation automatique activée au lancement |
+| Désactivé (orange) | `0` | Aucune synchronisation au lancement |
+| Activé (vert) | `1` | Synchronisation ICS déclenchée à chaque lancement de l'app |
+
+> ⚠️ Ce switch ne déclenche **pas** de synchronisation périodique. Il autorise simplement la synchronisation à se lancer **au prochain démarrage** de l'application.
 
 #### 6.3.2 Comment configurer l'agenda ? (aide dépliable)
 
@@ -424,7 +426,7 @@ Contient un guide pas-à-pas en 6 étapes :
 3. Écrire les titres avec le bon format (`@Membre`, `#N`, description dans le champ Description).
 4. Récupérer l'adresse au format iCal (⚠️ remplacer `webcal://` par `https://`).
 5. Coller l'URL dans la section « Synchronisation ICS » ci-dessous.
-6. Activer le switch « Configuration terminée » pour activer la synchro auto.
+6. Activer le switch « Configuration terminée » pour autoriser la synchronisation au lancement de l'application.
 
 #### 6.3.3 Membres
 
@@ -449,7 +451,7 @@ Un texte d'aide est affiché en haut de la section :
 
 - Champ pour l'adresse URL du fichier ICS.
 - Bouton **Enregistrer** : sauvegarde l'URL dans `config.ics_url`.
-- Bouton **Synchroniser** : lance une synchronisation ICS réelle (téléchargement, parsing, création des tâches du jour).
+- Bouton **Synchroniser** : lance une synchronisation ICS réelle **immédiatement** (téléchargement, parsing, création des tâches du jour).
 - **Bloc de statut de synchronisation** sous les boutons, avec un code couleur :
 
 | Statut | Couleur | Signification |
@@ -459,6 +461,12 @@ Un texte d'aide est affiché en haut de la section :
 | `failed` | 🔴 Rouge | Échec global (réseau, URL invalide...) |
 
 Le bloc affiche la date de la dernière synchronisation et un message explicatif. Si des erreurs existent dans `sync_errors`, un bouton **« Voir le détail »** ouvre le **journal des erreurs** (titre de l'événement + message d'erreur, un par ligne).
+
+> 💡 **Les deux seuls déclencheurs de synchronisation :**
+> - **le lancement de l'application**, si `family_configured = 1` et qu'une URL ICS est renseignée ;
+> - **le bouton Synchroniser** de cette section.
+>
+> Il n'existe **aucune synchronisation périodique** (toutes les X minutes) ni **aucune synchronisation à l'entrée dans un moment**.
 
 #### 6.3.6 Code PIN parental
 
@@ -602,7 +610,7 @@ Les services utilisés sont :
 
 Chaque écran a une méthode `_loadData()` qui charge les données nécessaires depuis la base et met à jour l'état local.
 
-> `IcsService` n'est pas appelé directement par les écrans au chargement, mais par `app.dart` (synchro auto au lancement) et par `settings_screen.dart` (bouton Synchroniser).
+> `IcsService` n'est pas appelé directement par les écrans au chargement, mais par `app.dart` (au lancement de l'application) et par `settings_screen.dart` (bouton Synchroniser).
 
 ---
 
@@ -722,8 +730,9 @@ Propriétés :
 
 ### Synchronisation ICS
 
-- La synchronisation **automatique** est déclenchée au lancement de l'application si `family_configured = 1` et si une URL ICS est renseignée.
+- La synchronisation **au lancement** est déclenchée à l'ouverture de l'application si `family_configured = 1` et si une URL ICS est renseignée.
 - La synchronisation **manuelle** est déclenchée par le bouton Synchroniser dans Paramètres.
+- Il n'existe **aucune synchronisation périodique**.
 - Les tâches non terminées du jour sont supprimées puis recréées depuis les événements ICS.
 - Les tâches terminées sont figées et ne sont pas modifiées.
 - Le statut de la dernière synchronisation est stocké dans `config.last_sync_*` et affiché dans Paramètres.
@@ -759,4 +768,6 @@ Propriétés :
 | Réglage « Étoiles par défaut » | 🟢 Fonctionnel |
 | Statut de synchronisation + journal des erreurs | 🟢 Fonctionnels |
 | Connexion base de données | 🟢 Effectuée |
-| Synchronisation ICS réelle (auto + manuelle) | 🟢 Fonctionnelle |
+| Synchronisation ICS | 🟢 Fonctionnelle (manuelle + au lancement) |
+| Synchronisation ICS périodique | ⚪ Non implémentée |
+| Pull-to-refresh sur l'écran Tâches | ⚪ Non implémenté |
