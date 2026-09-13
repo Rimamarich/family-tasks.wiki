@@ -1,12 +1,10 @@
 # Architecture technique V1 — Family Tasks
 
-**Statut : 🟢 Validée par prototype technique**
-
----
+Statut : 🟢 V1 en place
 
 ## 1. Objectif
 
-Family Tasks V1 doit être une véritable application Android, simple, rapide et utilisable hors ligne.
+Family Tasks V1 est une véritable application Android, simple, rapide et utilisable hors ligne.
 
 L'objectif est de construire la plus petite application réellement utile, sans ajouter de services ou de couches techniques qui ne sont pas nécessaires à la V1.
 
@@ -33,8 +31,8 @@ L'architecture V1 repose sur les éléments suivants :
 | Base de données locale | SQLite |
 | Source des tâches | Fichiers ICS |
 | Fonctionnement | Hors ligne |
-| Synchronisation | Manuelle via ICS |
-| Sauvegarde | Export / import local |
+| Synchronisation | Automatique au lancement + manuelle via ICS |
+| Sauvegarde | Non implémentée en V1 |
 | Développement | GitHub Codespaces |
 | Distribution V1 | APK Android |
 | Serveur | Aucun |
@@ -46,7 +44,7 @@ L'architecture V1 repose sur les éléments suivants :
 
 Le principe directeur de Family Tasks V1 est :
 
-> **« Stabilité des données, flexibilité de l'architecture. »**
+> « Stabilité des données, flexibilité de l'architecture. »
 
 L'application doit rester suffisamment simple pour être développée, testée et utilisée facilement.
 
@@ -55,7 +53,6 @@ En revanche, les données de l'utilisateur doivent être considérées comme dur
 Cela implique notamment :
 
 - SQLite comme stockage local ;
-- export/import comme mécanisme de sauvegarde ;
 - absence de dépendance obligatoire à un serveur ;
 - synchronisation multi-appareils reportée ;
 - possibilité de faire évoluer ultérieurement l'architecture sans remettre en cause les données existantes.
@@ -77,7 +74,18 @@ Les opérations locales comprennent notamment :
 - obtenir une récompense ;
 - consulter les paramètres enregistrés.
 
-La connexion Internet peut être utilisée lorsqu'une synchronisation via un fichier ICS est demandée.
+La connexion Internet est utilisée dans **deux cas** :
+
+- **Synchronisation automatique au lancement** — si la famille est
+  configurée (`family_configured = 1`) et qu'une URL ICS est renseignée,
+  l'application tente une synchronisation à l'ouverture.
+- **Synchronisation manuelle** — via le bouton **Synchroniser** dans les
+  Paramètres.
+
+Si la connexion est absente à ce moment, la synchronisation échoue
+proprement : le statut `failed` est enregistré et affiché dans les
+Paramètres, mais l'application reste pleinement utilisable avec les
+données déjà présentes en base.
 
 L'application ne dépend donc :
 
@@ -91,14 +99,14 @@ L'application ne dépend donc :
 
 SQLite constitue la base de données locale de Family Tasks.
 
-Chaque appareil possède initialement sa propre base :
+Chaque appareil possède sa propre base :
 
 ```text
 📱 Tablette
-   └── SQLite A
+└── SQLite A
 
 📱 Téléphone
-   └── SQLite B
+└── SQLite B
 ```
 
 Les bases locales ne sont pas automatiquement synchronisées dans la V1.
@@ -110,10 +118,15 @@ SQLite est retenu car il correspond bien au besoin :
 - simplicité ;
 - robustesse ;
 - format standard ;
-- possibilité d'export et de restauration ;
 - possibilité d'évolution ultérieure.
 
-La structure de la base est définie dans le wiki dédié à la base de données V1.
+La structure de la base est définie dans le wiki dédié à la base de
+données V1.
+
+La base est créée **vide** au premier lancement de l'application, à
+partir de `database/schema.sql`. Son peuplement se fait ensuite par
+**la synchronisation ICS** et par **la configuration des paramètres**
+au premier lancement (membres, moments, code PIN).
 
 ---
 
@@ -121,7 +134,7 @@ La structure de la base est définie dans le wiki dédié à la base de données
 
 Les tâches de Family Tasks V1 proviennent des fichiers ICS.
 
-Le fonctionnement prévu est :
+Le fonctionnement est le suivant :
 
 ```text
 ICS
@@ -147,179 +160,190 @@ Application
 
 L'ICS constitue donc la source des tâches, tandis que SQLite constitue le stockage local utilisé par l'application.
 
+### Format des titres
+
+Les informations propres à Family Tasks sont encodées dans le titre de
+l'événement :
+
+- `@Membre` → cible un ou plusieurs membres précis ;
+- `#N` → nombre d'étoiles ;
+- aucun `@membre` → la tâche concerne tous les membres actifs ;
+- aucun `#N` → la tâche utilise `config.default_stars`.
+
+### Récurrences
+
+Les événements récurrents sont interprétés via le champ `RRULE` de
+l'événement ICS, grâce au package Dart `rrule`. Chaque occurrence à la
+date du jour produit une tâche distincte.
+
+### Anti-doublon
+
+Une occurrence ICS est unique pour un membre donné selon :
+
+```text
+ics_uid + task_date + member_id
+```
+
+Cette règle est protégée par une contrainte `UNIQUE` directement dans
+SQLite.
+
+### Synchronisation
+
 La synchronisation V1 est volontairement simple :
 
-> **« Un fichier ICS peut être importé dans l'application lorsque l'utilisateur souhaite mettre à jour les tâches. »**
+- **automatique** au lancement de l'application, si la famille est
+  configurée et qu'une URL ICS est disponible ;
+- **manuelle** via le bouton **Synchroniser** dans les Paramètres.
 
-Aucune synchronisation permanente avec un serveur n'est nécessaire.
+À chaque synchronisation, les tâches **non terminées** du jour sont
+supprimées puis recréées à partir des événements ICS. Les tâches
+**terminées** sont figées et ne sont jamais modifiées.
+
+Les erreurs de synchronisation (membre inconnu, étoiles invalides...)
+sont journalisées dans la table `sync_errors` et consultables dans les
+Paramètres.
 
 ---
 
 ## 7. Sauvegarde et restauration
 
-La V1 doit permettre l'export et l'import des données locales.
+**Aucune fonctionnalité d'export ni d'import de la base n'est
+implémentée dans la V1.**
 
-Le principe minimal retenu est de conserver les données dans un fichier de sauvegarde pouvant être déplacé ou copié par l'utilisateur.
+Le fichier SQLite local peut être copié manuellement depuis un appareil
+rooté ou via des outils système, mais l'application elle-même ne propose
+pas de mécanisme d'export ou de sauvegarde intégré.
 
-À ce stade, le format de sauvegarde privilégié est le fichier SQLite lui-même, sous réserve de validation lors de l'implémentation.
-
-```text
-SQLite
-   │
-   ▼
-Export
-   │
-   ▼
-Fichier de sauvegarde
-   │
-   ├── stockage local
-   ├── Google Drive
-   ├── kDrive
-   ├── Shadow Drive
-   └── autre emplacement choisi
-```
-
-La restauration suit le principe inverse :
-
-```text
-Fichier de sauvegarde
-        │
-        ▼
-      Import
-        │
-        ▼
-     SQLite
-```
-
-Le cloud n'est donc pas une composante de l'architecture V1.
-
-Il peut simplement servir de lieu de conservation d'une sauvegarde exportée.
+Cette fonctionnalité est reportée à une évolution ultérieure
+(voir section 13).
 
 ---
 
-## 8. Sauvegarde automatique
+## 8. Identité et signature de l'application
 
-Une sauvegarde automatique locale pourra être envisagée ultérieurement.
+L'application dispose d'une identité Android stable.
 
-Elle pourrait notamment :
+Les deux éléments sont fixés :
 
-- effectuer une sauvegarde quotidienne ;
-- conserver plusieurs sauvegardes récentes ;
-- vérifier au démarrage si une sauvegarde récente est disponible et lisible.
+- **`applicationId`** : `fr.tribulle.familytasks`
+- **`namespace`** : `fr.tribulle.familytasks`
+- **Clé de signature release** : configurée via `android/key.properties`
+  (fichier **hors Git**) + un keystore `.jks` conservé en dehors du
+  dépôt.
 
-Cependant, cette fonctionnalité n'est pas nécessaire pour valider l'architecture de base de la V1.
-
-Elle sera développée uniquement si le besoin est confirmé.
-
----
-
-## 9. Identité et signature de l'application
-
-L'application doit disposer d'une identité Android stable avant l'intégration de données réelles.
-
-Deux éléments doivent notamment être fixés :
-
-- un `applicationId` définitif, et non celui généré par défaut (`com.example...`) ;
-- une clé de signature de release conservée de manière durable.
-
-La clé de signature est importante car Android l'utilise pour déterminer qu'une nouvelle version constitue bien une mise à jour de la même application.
-
-Le principe retenu est donc :
+La clé de signature est importante car Android l'utilise pour déterminer
+qu'une nouvelle version constitue bien une mise à jour de la même
+application.
 
 ```text
 Family Tasks
-     │
-     ├── applicationId stable
-     │
-     └── clé de signature stable
-              │
-              ▼
-       Versions successives
-              │
-              ▼
-     Mise à jour de l'application
+│
+├── applicationId stable
+└── clé de signature stable
+ │
+ ▼
+Versions successives
+ │
+ ▼
+Mise à jour de l'application
 ```
 
-La clé de signature ne doit jamais être stockée dans le dépôt GitHub.
+La clé de signature ne doit **jamais** être stockée dans le dépôt
+GitHub. Elle doit être sauvegardée en dehors du Codespace, dans un
+emplacement sécurisé et durable.
 
-Elle doit être sauvegardée en dehors du Codespace, dans un emplacement sécurisé et durable.
-
-Cette configuration doit être réalisée avant que l'application ne contienne des données familiales réelles.
-
-La procédure technique détaillée de signature fera l'objet d'une documentation séparée.
+Le script `scripts/release.sh` vérifie la présence de `key.properties`
+et du keystore avant toute compilation release.
 
 ---
 
-## 10. Évolution vers plusieurs appareils
+## 9. Évolution vers plusieurs appareils
 
 La V1 ne nécessite aucun serveur.
 
 Chaque appareil possède sa base SQLite locale.
 
-Une synchronisation multi-appareils pourra être ajoutée ultérieurement si le besoin apparaît.
+Une synchronisation multi-appareils pourra être ajoutée ultérieurement
+si le besoin apparaît.
 
 Une architecture future pourrait être :
 
 ```text
-             ☁️ Données familiales
-              /      |      \
-             /       |       \
-            ▼        ▼        ▼
-       📱 Téléphone 📱 Tablette 📱 Autre
-           │          │          │
-        SQLite      SQLite     SQLite
-        local       local      local
+☁️ Données familiales
+    /       |       \
+   /        |        \
+  ▼         ▼         ▼
+📱 Téléphone 📱 Tablette 📱 Autre
+   │         │         │
+   SQLite    SQLite    SQLite
+   local     local     local
 ```
 
 Cette architecture n'est pas implémentée dans la V1.
 
-Le modèle relationnel de SQLite est cependant conservé afin de ne pas fermer cette possibilité d'évolution.
+Le modèle relationnel de SQLite est cependant conservé afin de ne pas
+fermer cette possibilité d'évolution.
 
 ---
 
-## 11. Distribution future
+## 10. Distribution future
 
-La V1 sera distribuée sous forme d'APK Android pour les tests et l'utilisation familiale.
+La V1 est distribuée sous forme d'APK Android pour les tests et
+l'utilisation familiale.
 
 Une distribution future via F-Droid reste envisageable.
 
-La publication sur F-Droid n'est cependant pas une fonctionnalité de la V1.
-
-Elle constitue une possibilité d'évolution du projet.
+La publication sur F-Droid n'est cependant pas une fonctionnalité de la
+V1. Elle constitue une possibilité d'évolution du projet.
 
 ---
 
-## 12. Environnement de développement
+## 11. Environnement de développement
 
 Le développement est réalisé depuis GitHub Codespaces.
 
 Codespaces constitue uniquement l'atelier de développement.
-
 Il ne fait pas partie de l'architecture fonctionnelle de l'application.
 
 ```text
 GitHub
-   │
-   ▼
+ │
+ ▼
 Codespaces
-   │
-   ▼
+ │
+ ▼
 Projet Flutter
-   │
-   ▼
+ │
+ ▼
 APK Android
-   │
-   ▼
+ │
+ ▼
 📱 Appareil Android
 ```
 
-Le choix de Codespaces répond à un besoin pratique de développement sans installation locale d'un environnement complet.
+Le choix de Codespaces répond à un besoin pratique de développement
+sans installation locale d'un environnement complet.
+
+L'environnement Codespace est défini dans `.devcontainer/` :
+
+- `devcontainer.json` déclare les variables d'environnement et
+  l'extension VSCode recommandée ;
+- `setup.sh` installe Flutter et le SDK Android dans un Codespace neuf.
+
+Deux scripts facilitent le travail dans cet environnement :
+
+- `scripts/codespace-setup.sh` — prépare un Codespace fraîchement
+  ouvert (vérifie Flutter, le SDK Android, `gradlew`, `key.properties`) ;
+- `scripts/release.sh` — compile l'APK Android release après
+  vérifications.
 
 ---
 
-## 13. Validation de l'environnement technique
+## 12. Validation technique initiale
 
-Un projet de validation indépendant nommé **Test** a été créé afin de vérifier la faisabilité de l'environnement.
+Avant de démarrer le développement de Family Tasks V1, un projet de
+validation indépendant nommé **Test** a été créé afin de vérifier la
+faisabilité de l'environnement.
 
 Les tests réalisés ont permis de valider :
 
@@ -334,43 +358,76 @@ Les tests réalisés ont permis de valider :
 - fonctionnement de l'application sur les deux appareils ;
 - fonctionnement d'une première interaction utilisateur.
 
-### Résultat
-
 Le principe :
 
 ```text
 GitHub Codespaces
         ↓
-     Flutter
+Flutter
         ↓
-   Projet Android
+Projet Android
         ↓
-    APK signée
+APK signée
         ↓
 Téléphone / Tablette
 ```
 
 est désormais validé expérimentalement.
 
+### Note de dépannage : appareils Xiaomi / Redmi
+
+Lors du test sur une tablette Redmi Pad Pro sous HyperOS, l'installation
+de l'APK a initialement été bloquée.
+
+Le problème ne venait ni de l'application ni de Flutter. L'installation
+a fonctionné après désactivation des mécanismes de verrouillage
+d'applications nécessitant un code à tracer avec les points pour
+l'ouverture du navigateur / processus d'installation.
+
+Ce point reste utile à connaître pour de futurs tests sur des appareils
+Xiaomi/Redmi. Il ne constitue pas une limitation de l'architecture
+Family Tasks.
+
 ---
 
-## 14. Particularité rencontrée avec la tablette Xiaomi
+## 13. Évolutions futures
 
-Lors du test sur une tablette Redmi Pad Pro sous HyperOS, l'installation de l'APK a initialement été bloquée.
+Les éléments suivants sont **reportés** et ne font pas partie de la V1.
 
-Le problème ne venait pas de l'application ni de Flutter.
+### Sauvegarde et restauration
 
-L'installation a fonctionné après désactivation des mécanismes de verrouillage d'applications nécessitant un code à tracer avec les points pour l'ouverture du navigateur / processus d'installation.
+- export de la base SQLite locale vers un fichier de sauvegarde ;
+- import d'un fichier de sauvegarde pour restaurer une base ;
+- stockage possible du fichier de sauvegarde sur un cloud personnel
+  (Google Drive, kDrive, Shadow Drive...), utilisé uniquement comme
+  emplacement de conservation, sans intégration applicative.
 
-Ce point doit être conservé comme information de dépannage, notamment pour les futurs tests sur des appareils Xiaomi/Redmi.
+### Sauvegarde automatique
 
-Il ne constitue pas une limitation de l'architecture Family Tasks.
+- sauvegarde locale quotidienne ;
+- conservation de plusieurs sauvegardes récentes ;
+- vérification au démarrage de la présence d'une sauvegarde récente et
+  lisible.
+
+### Synchronisation multi-appareils
+
+- synchronisation des données entre plusieurs appareils d'une même
+  famille ;
+- introduction possible d'un serveur ou d'une base cloud.
+
+### Distribution
+
+- publication sur F-Droid.
+
+Ces fonctionnalités pourront être ajoutées uniquement si un besoin réel
+apparaît.
 
 ---
 
-## 15. Ce qui n'est pas prévu dans la V1
+## 14. Ce qui n'est pas prévu dans la V1
 
-Afin de préserver la simplicité du projet, les éléments suivants ne sont pas prévus initialement :
+Afin de préserver la simplicité du projet, les éléments suivants ne sont
+pas prévus initialement :
 
 - serveur ;
 - compte utilisateur ;
@@ -385,79 +442,56 @@ Afin de préserver la simplicité du projet, les éléments suivants ne sont pas
 - architecture complexe de services ;
 - synchronisation permanente avec un serveur.
 
-Ces fonctionnalités pourront être ajoutées uniquement si un besoin réel apparaît.
+Ces fonctionnalités pourront être ajoutées uniquement si un besoin réel
+apparaît.
+
+> **À noter** : la V1 *contient bien* une synchronisation automatique
+> **depuis l'agenda ICS** au lancement de l'application. Ce qui n'est
+> pas prévu, c'est une synchronisation **entre appareils**.
 
 ---
 
-## 16. Décision finale
+## 15. Règle de développement
 
-Le prototype technique **Test** a permis de valider l'environnement nécessaire au développement de Family Tasks V1.
-
-Sont désormais considérés comme validés :
-
-- 🟢 Flutter ;
-- 🟢 Dart ;
-- 🟢 Android ;
-- 🟢 GitHub Codespaces ;
-- 🟢 compilation APK ;
-- 🟢 récupération de l'APK ;
-- 🟢 installation sur smartphone ;
-- 🟢 installation sur tablette ;
-- 🟢 fonctionnement de l'application sur les deux types d'appareils.
-
-Le choix de l'architecture générale est donc désormais suffisamment validé pour commencer le véritable projet.
-
-La prochaine étape n'est plus de démontrer que Flutter fonctionne dans Codespaces.
-
-La prochaine étape est de commencer Family Tasks V1 dans le dépôt dédié, avec :
-
-- l'identité Android définitive ;
-- la signature de release ;
-- SQLite ;
-- les données de test définies dans le cahier de conception ;
-- l'architecture minimale nécessaire au fonctionnement de la V1.
-
----
-
-## 17. Règle de développement
-
-La validation technique ne doit pas entraîner un retour à une architecture complexe.
+La validation technique ne doit pas entraîner un retour à une
+architecture complexe.
 
 Le principe reste :
 
-> **« Construire la plus petite application réellement utile, puis n'ajouter que ce qui se révèle nécessaire. »**
+> « Construire la plus petite application réellement utile, puis
+> n'ajouter que ce qui se révèle nécessaire. »
 
-Chaque nouvelle fonctionnalité devra donc démontrer son utilité avant d'être intégrée.
+Chaque nouvelle fonctionnalité devra donc démontrer son utilité avant
+d'être intégrée.
 
-L'architecture doit rester suffisamment simple pour être comprise, testée et maintenue facilement.
+L'architecture doit rester suffisamment simple pour être comprise,
+testée et maintenue facilement.
 
 ---
 
-## 18. Statut des décisions
+## 16. Statut des décisions
 
 | Élément | Statut |
 |---|---|
 | Application Android | 🟢 Validé |
-| Flutter | 🟢 Validé par prototype |
-| Dart | 🟢 Validé par prototype |
-| GitHub Codespaces | 🟢 Validé par prototype |
+| Flutter | 🟢 Validé |
+| Dart | 🟢 Validé |
+| GitHub Codespaces | 🟢 Validé |
 | Compilation APK | 🟢 Validé |
 | Installation smartphone | 🟢 Validé |
 | Installation tablette | 🟢 Validé |
-| SQLite local | 🟢 Choix retenu — validation fonctionnelle à réaliser |
-| Fonctionnement hors ligne | 🟢 Exigence V1 |
-| ICS comme source des tâches | 🟢 Choix retenu — implémentation à réaliser |
-| Export / import | 🟢 Prévu |
-| Format de sauvegarde SQLite | 🟡 À valider lors de l'implémentation |
-| Signature release | 🟡 À configurer avant les premières données réelles |
-| `applicationId` définitif | 🟡 À définir avant les premières données réelles |
-| Sauvegarde automatique | 🟡 À tester ultérieurement |
+| SQLite local | 🟢 Implémenté et fonctionnel |
+| Fonctionnement hors ligne | 🟢 Implémenté |
+| ICS comme source des tâches | 🟢 Implémenté (avec RRULE) |
+| Synchronisation automatique au lancement | 🟢 Implémenté |
+| Synchronisation manuelle | 🟢 Implémenté |
+| `applicationId` définitif | 🟢 Défini (`fr.tribulle.familytasks`) |
+| Signature release | 🟢 Configurée |
+| Export / import de la base | ⚪ Reporté |
+| Sauvegarde automatique | ⚪ Reportée |
 | Cloud | ⚪ Reporté |
 | Synchronisation multi-appareils | ⚪ Reportée |
 | F-Droid | ⚪ Évolution future |
 
----
-
-> **Principe architectural : stabilité des données, flexibilité de l'architecture.**
-
-L'environnement de développement est maintenant suffisamment validé pour passer du prototype technique au développement de Family Tasks V1.
+Principe architectural : **stabilité des données, flexibilité de
+l'architecture**.
