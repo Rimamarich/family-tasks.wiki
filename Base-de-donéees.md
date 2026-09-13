@@ -13,19 +13,22 @@ Elle doit permettre de gérer :
 - les récompenses ;
 - les contributions de plusieurs membres à une récompense ;
 - les récompenses effectivement obtenues ;
+- les erreurs de synchronisation ;
 - les paramètres globaux nécessaires au fonctionnement de l'application.
 
 La base de données est locale et utilise SQLite.
 
 Principe général :
 
-Construire la plus petite base de données réellement nécessaire au fonctionnement de la V1.
+> Construire la plus petite base de données réellement nécessaire au fonctionnement de la V1.
 
 Aucune structure supplémentaire ne doit être créée uniquement pour anticiper des besoins futurs.
 
-# 2. Schéma général
+---
 
-```
+## 2. Schéma général
+
+```text
 members
 ├── id
 ├── name
@@ -48,7 +51,8 @@ tasks
 ├── stars
 ├── completed
 ├── moment_id
-└── task_date
+├── task_date
+└── task_time
 
 rewards
 ├── id
@@ -78,28 +82,42 @@ config
 ├── ics_url
 ├── max_obtenues
 ├── max_obtenues_limit
+├── default_stars
+├── family_configured
+├── last_sync_at
+├── last_sync_status
+├── last_sync_message
 ├── message_1
 ├── message_2
 ├── message_3
 ├── message_4
 └── message_5
+
+sync_errors
+├── id
+├── event_title
+├── error_message
+└── created_at
 ```
 
-La base comporte actuellement 7 tables :
+La base comporte actuellement **8 tables** :
 
-- members
-- moments
-- tasks
-- rewards
-- reward_contributions
-- redemptions
-- config
+- `members`
+- `moments`
+- `tasks`
+- `rewards`
+- `reward_contributions`
+- `redemptions`
+- `config`
+- `sync_errors`
 
-# 3. Table `members`
+---
+
+## 3. Table `members`
 
 Représente les membres de la famille.
 
-```
+```text
 members
 ├── id
 ├── name
@@ -109,22 +127,27 @@ members
 └── pause
 ```
 
-## Champs
+### Champs
 
 | Champ | Rôle |
 |---|---|
-| id | Identifiant unique du membre |
-| name | Nom affiché |
-| avatar | Identifiant d'un avatar prédéfini |
-| stars | Solde actuel d'étoiles |
-| color | Couleur associée au membre |
-| pause | Indique si le membre est actuellement en pause / vacances |
+| `id` | Identifiant unique du membre |
+| `name` | Nom affiché |
+| `avatar` | Identifiant d'un avatar prédéfini |
+| `stars` | Solde actuel d'étoiles |
+| `color` | Couleur associée au membre |
+| `pause` | Indique si le membre est actuellement en pause / vacances |
 
-# 4. Table `moments`
+> Un membre en pause est exclu des tâches du jour et n'est plus ciblé
+> par la synchronisation ICS.
+
+---
+
+## 4. Table `moments`
 
 Représente les différents moments de la journée.
 
-```
+```text
 moments
 ├── id
 ├── name
@@ -133,23 +156,26 @@ moments
 
 Les moments sont utilisés pour organiser les tâches dans la journée.
 
-Jeu de données V1 :
+Jeu de données V1 par défaut :
 
-```
-Matin          → 10:30
-Temps de midi  → 13:00
-Après-midi     → 18:00
-Soirée         → 19:30
-Fin de soirée  → 21:30
-```
+- Matin → 10:30
+- Temps de midi → 13:00
+- Après-midi → 18:00
+- Soirée → 19:30
+- Fin de soirée → 21:30
 
-Chaque moment doit avoir une heure de fin unique.
+Chaque moment doit avoir une heure de fin **unique**.
 
-# 5. Table `tasks`
+> ⚠️ Règle applicative, non contrainte par SQLite. Les moments sont
+> triés par heure de fin croissante.
+
+---
+
+## 5. Table `tasks`
 
 Représente les occurrences concrètes des tâches provenant de l'ICS.
 
-```
+```text
 tasks
 ├── id
 ├── ics_uid
@@ -159,20 +185,40 @@ tasks
 ├── stars
 ├── completed
 ├── moment_id
-└── task_date
+├── task_date
+└── task_time
 ```
 
 Une ligne `tasks` représente une tâche pour un membre et une date donnée.
 
-Les tâches ne sont pas créées comme des modèles récurrents dans SQLite.
+Les tâches ne sont **pas** créées comme des modèles récurrents dans
+SQLite. Les répétitions sont gérées par l'ICS.
 
-Les répétitions sont gérées par l'ICS.
+### Champs particuliers
 
-# 6. Table `rewards`
+- `task_date` : date de la tâche, au format `YYYY-MM-DD`.
+- `task_time` : heure de l'événement ICS, au format `HH:MM`. Sert au
+  tri des tâches dans la colonne du membre et à affiner le calcul du
+  moment courant.
+
+### Contrainte d'unicité
+
+```sql
+UNIQUE (ics_uid, task_date, member_id)
+```
+
+Cette contrainte empêche qu'une même occurrence ICS soit importée deux
+fois pour le même membre. Elle permet aussi qu'un événement destiné à
+plusieurs membres produise plusieurs lignes **sans** être considéré
+comme un doublon (car `member_id` diffère).
+
+---
+
+## 6. Table `rewards`
 
 Représente les récompenses disponibles.
 
-```
+```text
 rewards
 ├── id
 ├── title
@@ -182,25 +228,28 @@ rewards
 └── active
 ```
 
-## Champs particuliers
+### Champs particuliers
 
-### unique_reward
-
+**`unique_reward`**
 Indique si la récompense ne peut être obtenue qu'une seule fois.
 
-### requires_note
-
+**`requires_note`**
 Indique si une note doit être fournie lorsque la récompense est obtenue.
 
-### active
+**`active`**
+Indique si la récompense est active (visible dans les disponibles) ou
+masquée. Une récompense masquée n'apparaît plus dans l'écran
+Réjouissances, mais son historique est conservé. Cela permet de
+réactiver une récompense unique déjà obtenue sans perdre les données.
 
-Indique si la récompense est active (visible dans les disponibles) ou masquée. Une récompense masquée n'apparaît plus dans l'écran Réjouissances, mais son historique est conservé. Cela permet de réactiver une récompense unique déjà obtenue sans perdre les données.
+---
 
-# 7. Table `reward_contributions`
+## 7. Table `reward_contributions`
 
-Représente les étoiles apportées par les membres au financement d'une récompense.
+Représente les étoiles apportées par les membres au financement d'une
+récompense.
 
-```
+```text
 reward_contributions
 ├── id
 ├── reward_id
@@ -211,19 +260,22 @@ reward_contributions
 
 Une récompense peut être financée par un ou plusieurs membres.
 
-Une contribution non consommée possède :
+Une contribution **non consommée** possède :
 
-```
+```text
 redemption_id = NULL
 ```
 
-Une contribution utilisée pour obtenir une récompense possède l'identifiant de la redemption correspondante.
+Une contribution **utilisée** pour obtenir une récompense possède
+l'identifiant de la redemption correspondante.
 
-# 8. Table `redemptions`
+---
+
+## 8. Table `redemptions`
 
 Représente une récompense effectivement obtenue.
 
-```
+```text
 redemptions
 ├── id
 ├── reward_id
@@ -232,19 +284,28 @@ redemptions
 └── created_at
 ```
 
-Le champ `stars` conserve le coût effectivement payé au moment de l'obtention.
+Le champ `stars` conserve le coût effectivement payé au moment de
+l'obtention.
 
-# 9. Table `config`
+---
 
-Contient les paramètres globaux nécessaires au fonctionnement de l'application.
+## 9. Table `config`
 
-```
+Contient les paramètres globaux nécessaires au fonctionnement de
+l'application.
+
+```text
 config
 ├── id
 ├── parent_pin
 ├── ics_url
 ├── max_obtenues
 ├── max_obtenues_limit
+├── default_stars
+├── family_configured
+├── last_sync_at
+├── last_sync_status
+├── last_sync_message
 ├── message_1
 ├── message_2
 ├── message_3
@@ -252,7 +313,7 @@ config
 └── message_5
 ```
 
-La table `config` ne peut contenir qu'une seule ligne.
+La table `config` ne peut contenir **qu'une seule ligne**.
 
 La contrainte utilisée est :
 
@@ -260,25 +321,99 @@ La contrainte utilisée est :
 id INTEGER PRIMARY KEY CHECK (id = 1)
 ```
 
-## Champs particuliers
+### Champs particuliers
 
-### max_obtenues
+**`parent_pin`**
+Code PIN parental à 4 chiffres. Valeur par défaut : `0000`.
 
-Nombre de réjouissances obtenues à afficher dans l'écran Réjouissances. Valeur par défaut : 3. Réglable dans les paramètres.
+**`ics_url`**
+Adresse du fichier ICS à synchroniser. Vide au premier lancement.
 
-### max_obtenues_limit
+**`max_obtenues`**
+Nombre de réjouissances obtenues à afficher dans l'écran Réjouissances.
+Valeur par défaut : `3`. Réglable dans les paramètres.
 
-Limite maximale du réglage `max_obtenues`. Valeur par défaut : 50. Non modifiable dans la V1.
+**`max_obtenues_limit`**
+Limite maximale du réglage `max_obtenues`. Valeur par défaut : `50`.
+Non modifiable dans la V1.
 
-### message_1 à message_5
+**`default_stars`**
+Nombre d'étoiles attribuées par défaut à une tâche dont le titre ICS ne
+contient pas de `#N`. Valeur par défaut : `5`. Réglable dans les
+paramètres.
 
-Cinq messages d'encouragement affichés aléatoirement quand un membre termine toutes ses tâches. Modifiables dans les paramètres.
+**`family_configured`**
+Indique si la configuration familiale est terminée (`1`) ou non (`0`).
+Tant que ce champ vaut `0`, la synchronisation automatique n'est pas
+déclenchée.
 
-# 10. Paramètres de l'application
+**`last_sync_at`**
+Date et heure ISO de la dernière tentative de synchronisation.
+
+**`last_sync_status`**
+Statut de la dernière synchronisation : `success`, `partial` ou
+`failed`.
+
+**`last_sync_message`**
+Message explicatif du statut (nombre d'erreurs, message réseau, etc.).
+
+**`message_1` à `message_5`**
+Cinq messages d'encouragement affichés aléatoirement quand un membre
+termine toutes ses tâches. Modifiables dans les paramètres.
+
+---
+
+## 10. Table `sync_errors`
+
+Journalise les erreurs rencontrées lors de la dernière synchronisation
+ICS.
+
+```text
+sync_errors
+├── id
+├── event_title
+├── error_message
+└── created_at
+```
+
+### Champs
+
+| Champ | Rôle |
+|---|---|
+| `id` | Identifiant unique |
+| `event_title` | Titre brut de l'événement ICS en erreur |
+| `error_message` | Message décrivant le problème |
+| `created_at` | Date et heure ISO de la détection |
+
+### Alimentation
+
+Alimentée par `IcsService` lorsqu'un événement ICS ne peut pas être
+converti en tâche. Causes possibles :
+
+- membre ciblé inconnu ou en pause ;
+- nombre d'étoiles invalide ;
+- plusieurs `#N` dans le titre ;
+- aucun moment ne correspond à l'heure de l'événement ;
+- aucun membre actif dans la famille.
+
+### Cycle de vie
+
+La table est **vidée à chaque nouvelle synchronisation** (au début du
+traitement). Elle ne contient donc que les erreurs de la **dernière**
+tentative.
+
+Le contenu est consultable depuis les Paramètres via le bouton
+**« Voir le détail »** du bloc de statut de synchronisation.
+
+> Aucune clé étrangère : la table est indépendante du reste du schéma.
+
+---
+
+## 11. Paramètres de l'application
 
 La page Paramètres ne nécessite pas une table spécifique.
 
-## Membres
+### Membres
 
 Les membres peuvent modifier :
 
@@ -287,79 +422,82 @@ Les membres peuvent modifier :
 
 Ces informations sont stockées dans `members`.
 
-## Parents
+### Parents
 
 Les parents peuvent :
 
 - modifier les moments de la journée ;
-- ajouter des récompenses ;
-- modifier des récompenses ;
-- supprimer des récompenses ;
+- ajouter, modifier, supprimer des récompenses ;
+- activer ou masquer une récompense ;
 - mettre les membres en pause / vacances ;
 - modifier le code PIN ;
 - modifier l'adresse du fichier ICS ;
-- lancer une synchronisation manuelle.
+- lancer une synchronisation manuelle ;
+- activer / désactiver la configuration familiale ;
+- modifier le nombre de réjouissances obtenues affichées ;
+- modifier le nombre d'étoiles par défaut ;
+- modifier les 5 messages d'encouragement.
 
-Le bouton Synchroniser maintenant est une action et non une donnée.
+Le bouton **Synchroniser** est une action, non une donnée.
 
-# 11. Relations entre les tables
+---
 
-```
-                         ┌──────────────┐
-                         │   members    │
-                         │──────────────│
-                         │ id           │
-                         │ name         │
-                         │ avatar       │
-                         │ stars        │
-                         │ color        │
-                         │ pause        │
-                         └──────┬───────┘
-                                │
-                  ┌─────────────┴─────────────┐
-                  │                           │
-                  ▼                           ▼
-          ┌──────────────┐          ┌──────────────────────┐
-          │    tasks     │          │ reward_contributions │
-          └──────┬───────┘          └──────────┬───────────┘
-                 │                             │
-                 ▼                             ▼
-          ┌──────────────┐              ┌──────────────┐
-          │   moments    │              │   rewards    │
-          └──────────────┘              └──────┬───────┘
-                                               │
-                                               ▼
-                                        ┌──────────────┐
-                                        │ redemptions  │
-                                        └──────────────┘
-      ┌──────────────┐
-      │    config    │
-      └──────────────┘
-```
+## 12. Relations entre les tables
 
-## Clés étrangères
+```text
+┌──────────────┐
+│   members    │
+│──────────────│
+│ id           │
+│ name         │
+│ avatar       │
+│ stars        │
+│ color        │
+│ pause        │
+└──────┬───────┘
+       │
+┌──────┴──────────────────┐
+│                         │
+▼                         ▼
+┌──────────────┐   ┌──────────────────────┐
+│    tasks     │   │ reward_contributions │
+└──────┬───────┘   └──────────┬───────────┘
+       │                      │
+       ▼                      ▼
+┌──────────────┐   ┌──────────────┐
+│   moments    │   │   rewards    │
+└──────────────┘   └──────┬───────┘
+                          │
+                          ▼
+                   ┌──────────────┐
+                   │  redemptions │
+                   └──────────────┘
 
-```
-tasks.member_id
-    → members.id
+┌──────────────┐
+│    config    │
+└──────────────┘
 
-tasks.moment_id
-    → moments.id
-
-reward_contributions.member_id
-    → members.id
-
-reward_contributions.reward_id
-    → rewards.id
-
-reward_contributions.redemption_id
-    → redemptions.id
-
-redemptions.reward_id
-    → rewards.id
+┌──────────────┐
+│ sync_errors  │
+└──────────────┘
 ```
 
-# 12. Principes d'intégrité
+### Clés étrangères
+
+```text
+tasks.member_id                → members.id
+tasks.moment_id                → moments.id
+reward_contributions.member_id → members.id
+reward_contributions.reward_id → rewards.id
+reward_contributions.redemption_id → redemptions.id
+redemptions.reward_id          → rewards.id
+```
+
+`config` et `sync_errors` sont **indépendantes** (aucune clé étrangère).
+
+---
+
+## 13. Principes d'intégrité
 
 La base doit empêcher autant que possible les données incohérentes.
 
@@ -383,11 +521,13 @@ Les clés étrangères doivent être activées sur chaque connexion SQLite :
 PRAGMA foreign_keys = ON;
 ```
 
-# 13. Ce qui n'existe volontairement pas en V1
+---
+
+## 14. Ce qui n'existe volontairement pas en V1
 
 Les structures suivantes ne font pas partie du modèle actuel :
 
-```
+```text
 star_transactions
 history
 task_templates
@@ -399,7 +539,7 @@ user_accounts
 settings
 ```
 
-## Pourquoi ?
+### Pourquoi ?
 
 Parce que :
 
@@ -413,143 +553,78 @@ Parce que :
 
 Aucune structure supplémentaire ne doit être ajoutée sans besoin fonctionnel démontré.
 
-# 14. Données de test V1
+---
 
-Les données de test sont définies dans :
+## 15. Architecture fonctionnelle de la synchronisation
 
-```
-database/seed.sql
-```
+La synchronisation est responsable de transformer les événements ICS en
+données `tasks`.
 
-Elles reproduisent les principaux cas fonctionnels nécessaires à la validation de la V1.
-
-## Membres
-
-```
-Marie
-Antoine
-Mimi
-Alex
-```
-
-## Moments
-
-```
-Matin          → 10:30
-Temps de midi  → 13:00
-Après-midi     → 18:00
-Soirée         → 19:30
-Fin de soirée  → 21:30
-```
-
-## Cas de tâches testés
-
-Le jeu de données contient notamment :
-
-- une tâche attribuée à un seul membre ;
-- une tâche attribuée à plusieurs membres ;
-- une tâche sans membre explicite, transformée en une tâche par membre ;
-- une tâche avec description ;
-- une tâche sans description ;
-- des tâches terminées ;
-- des tâches non terminées ;
-- deux occurrences du même événement ICS à des dates différentes ;
-- différentes valeurs d'étoiles.
-
-Les tâches principales utilisent la date du jour au moment de la génération des données, afin que le jeu de données reste pertinent lorsque la base est reconstruite.
-
-Une occurrence supplémentaire est conservée à la date suivante afin de permettre de tester le comportement des occurrences ICS sur plusieurs dates.
-
-## Cas de récompenses testés
-
-Le jeu de données contient notamment :
-
-- une récompense unique ;
-- une récompense réutilisable ;
-- une récompense nécessitant une note ;
-- une récompense ne nécessitant pas de note ;
-- une récompense financée par plusieurs membres ;
-- une récompense déjà obtenue ;
-- une récompense partiellement financée ;
-- des contributions encore disponibles ;
-- des contributions déjà consommées par une redemption.
-
-Le jeu de données constitue un jeu de test fonctionnel, et non des données réelles de la famille.
-
-# 15. Architecture fonctionnelle de la synchronisation
-
-La synchronisation est responsable de transformer les événements ICS en données `tasks`.
-
-```
-                FICHIER ICS
-                     │
-                     ▼
-              Lecture des événements
-                     │
-                     ▼
-           Lecture des informations
-           propres à Family Tasks
-                     │
-          ┌──────────┼──────────┐
-          │          │          │
-          ▼          ▼          ▼
-       membres    étoiles    autres données
-          │
-          ▼
-    détermination
-    des destinataires
-          │
-          ▼
-     création / mise à jour
-     des occurrences
-          │
-          ▼
-         tasks
+```text
+FICHIER ICS
+    │
+    ▼
+Lecture des événements
+    │
+    ▼
+Lecture des informations propres à Family Tasks
+    │
+    ┌──────────┼──────────┐
+    │          │          │
+    ▼          ▼          ▼
+membres    étoiles    autres données
+    │
+    ▼
+détermination des destinataires
+    │
+    ▼
+création / mise à jour des occurrences
+    │
+    ▼
+tasks
 ```
 
-## Règle des destinataires
+### Règle des destinataires
 
-```
-@Marie
+- `@Marie` → une tâche pour Marie.
+- `@Marie @Mimi` → deux tâches indépendantes.
+- Aucun `@membre` → une tâche pour chaque membre de la famille (hors
+  membres en pause).
 
-→ une tâche pour Marie.
-```
+### Règle des étoiles
 
-```
-@Marie @Mimi
+- `#N` dans le titre → la tâche vaut `N` étoiles.
+- Pas de `#N` → la tâche vaut `config.default_stars`.
 
-→ deux tâches indépendantes.
-```
+---
 
-```
-Aucun @membre :
-
-→ une tâche pour chaque membre de la famille.
-```
-
-# 16. Règle des répétitions
+## 16. Règle des répétitions
 
 Un événement répété dans l'ICS produit une occurrence distincte pour chaque date.
 
 Exemple :
 
-```
+```text
 ics_uid = abc123
-
-2026-08-10 → occurrence 1
-2026-08-11 → occurrence 2
-2026-08-12 → occurrence 3
+  2026-08-10 → occurrence 1
+  2026-08-11 → occurrence 2
+  2026-08-12 → occurrence 3
 ```
 
 Chaque occurrence possède sa propre ligne dans `tasks`.
 
-# 17. Règle anti-doublon
+Les récurrences sont interprétées via le package `rrule`, à partir du
+champ `RRULE` de l'événement ICS.
+
+---
+
+## 17. Règle anti-doublon
 
 Une même occurrence ICS ne doit être importée qu'une seule fois pour un même membre, même si la synchronisation est lancée plusieurs fois.
 
 L'identification unique d'une tâche repose sur :
 
-```
+```text
 ics_uid + task_date + member_id
 ```
 
@@ -561,15 +636,17 @@ UNIQUE (ics_uid, task_date, member_id)
 
 Ainsi, un événement destiné à plusieurs membres peut produire plusieurs lignes sans être considéré comme un doublon.
 
-# 18. Règle de resynchronisation
+---
+
+## 18. Règle de resynchronisation
 
 La synchronisation peut rencontrer une tâche qui existe déjà dans SQLite.
 
-## Tâche non terminée
+### Tâche non terminée
 
 Si la tâche n'est pas terminée :
 
-```
+```text
 completed = 0
 ```
 
@@ -583,11 +660,15 @@ Cela permet notamment de prendre en compte une modification du :
 - moment ;
 - ou autre donnée issue de l'événement ICS.
 
-## Tâche terminée
+En pratique, la synchronisation supprime d'abord toutes les tâches
+**non terminées** de la date du jour, puis les recrée à partir des
+événements ICS.
+
+### Tâche terminée
 
 Si la tâche est déjà terminée :
 
-```
+```text
 completed = 1
 ```
 
@@ -601,19 +682,17 @@ Cette règle évite qu'une modification ultérieure du fichier ICS ne modifie r�
 - les étoiles déjà attribuées ;
 - l'état historique de la tâche.
 
-# 19. Validation des tâches et étoiles
+---
+
+## 19. Validation des tâches et étoiles
 
 Lorsqu'une tâche est validée :
 
-```
-tasks.completed
-    ↓
-passe à 1
-    ↓
-tasks.stars
-    ↓
-ajoutées au solde du membre
-    ↓
+```text
+tasks.completed ↓ passe à 1
+        ↓
+tasks.stars ↓ ajoutées au solde du membre
+        ↓
 members.stars
 ```
 
@@ -623,19 +702,24 @@ La V1 ne possède pas de table `star_transactions`.
 
 Le solde courant est directement conservé dans :
 
-```
+```text
 members.stars
 ```
 
-## Solde négatif
+### Solde négatif
 
-Un membre peut avoir un solde négatif s'il a dépensé plus d'étoiles qu'il n'en a gagné, puis dévalidé une tâche. Dans ce cas, un message lui explique qu'il doit regagner les étoiles empruntées. Le solde s'affiche en rouge dans la colonne du membre.
+Un membre peut avoir un solde négatif s'il a dépensé plus d'étoiles
+qu'il n'en a gagné, puis dévalidé une tâche. Dans ce cas, un message lui
+explique qu'il doit regagner les étoiles empruntées. Le solde s'affiche
+en rouge dans la colonne du membre.
 
-# 20. Fonctionnement des récompenses
+---
+
+## 20. Fonctionnement des récompenses
 
 Une récompense possède un coût :
 
-```
+```text
 rewards.cost
 ```
 
@@ -643,43 +727,44 @@ Elle peut être financée par un ou plusieurs membres.
 
 Les contributions sont enregistrées dans :
 
-```
+```text
 reward_contributions
 ```
 
 Exemple :
 
-```
-Marie → 5 étoiles
-Mimi  → 7 étoiles
-Alex  → 8 étoiles
-
-Total → 20 étoiles
+```text
+Marie   → 5 étoiles
+Mimi    → 7 étoiles
+Alex    → 8 étoiles
+Total   → 20 étoiles
 ```
 
 Une fois la récompense obtenue, les contributions utilisées sont associées à la redemption :
 
-```
+```text
 reward_contributions.redemption_id
-    ↓
+        ↓
 redemptions.id
 ```
 
 Les contributions non consommées conservent :
 
-```
+```text
 redemption_id = NULL
 ```
 
-## Modification du coût d'une récompense
+### Modification du coût d'une récompense
 
 Le coût d'une récompense ne peut pas être modifié en dessous du montant déjà contribué. Si le nouveau coût égale exactement le montant contribué, la récompense passe automatiquement en « obtenue ».
 
-## Réactivation
+### Réactivation
 
 Une récompense unique obtenue peut être réactivée dans les paramètres : elle redevient visible dans les disponibles, tout en conservant son historique.
 
-# 21. Décisions de conception validées
+---
+
+## 21. Décisions de conception validées
 
 Les décisions suivantes constituent la référence V1.
 
@@ -688,11 +773,11 @@ Les décisions suivantes constituent la référence V1.
 - Les tâches proviennent exclusivement de l'ICS.
 - Une ligne `tasks` représente une occurrence concrète.
 - Une tâche possède un titre et éventuellement une description.
-- Une occurrence possède une date.
+- Une occurrence possède une date (`task_date`) et une heure (`task_time`).
 - Les événements ICS répétitifs produisent une nouvelle tâche pour chaque occurrence.
 - Plusieurs membres dans un événement produisent plusieurs tâches indépendantes.
-- Aucun membre dans un événement signifie que la tâche concerne tous les membres.
-- Les étoiles d'une tâche sont définies par l'ICS.
+- Aucun membre dans un événement signifie que la tâche concerne tous les membres actifs.
+- Les étoiles d'une tâche sont définies par l'ICS, ou par `config.default_stars` à défaut.
 - La validation ajoute les étoiles au solde du membre.
 - La dévalidation retire les étoiles.
 - Les récompenses ne sont pas classées personnelles ou collectives.
@@ -710,31 +795,32 @@ Les décisions suivantes constituent la référence V1.
 - Une tâche terminée est considérée comme figée lors des synchronisations suivantes.
 - Les clés étrangères SQLite sont activées avec `PRAGMA foreign_keys = ON`.
 - Aucun système supplémentaire ne doit être ajouté sans besoin fonctionnel démontré.
-- Le jeu de données de test est reproductible à partir de `database/seed.sql`.
-- Les données de test utilisant la date de travail sont générées avec la date du jour.
-- La base SQLite peut être entièrement reconstruite avec `scripts/reset-db.sh`.
 - Une récompense peut être active ou masquée (`rewards.active`).
 - Une récompense masquée n'apparaît pas dans les disponibles mais son historique est conservé.
 - Le nombre de réjouissances affichées est configurable dans `config.max_obtenues`.
 - La limite maximale de ce réglage est dans `config.max_obtenues_limit`.
 - Cinq messages d'encouragement sont stockés dans `config.message_1` à `config.message_5`.
+- Le nombre d'étoiles par défaut est stocké dans `config.default_stars`.
+- L'état de configuration de la famille est stocké dans `config.family_configured`.
+- L'historique de la dernière synchronisation est stocké dans `config.last_sync_*`.
+- Les erreurs de la dernière synchronisation sont journalisées dans `sync_errors`.
 - Le solde d'étoiles peut devenir négatif si un membre a dépensé plus qu'il n'a gagné.
 - Le coût d'une récompense ne peut pas être modifié en dessous du montant déjà contribué.
 - Deux moments ne peuvent pas avoir la même heure de fin.
 
-# 22. Schéma SQL de référence
+---
+
+## 22. Schéma SQL de référence
 
 Le schéma SQLite V1 de référence est conservé dans :
 
-```
+```text
 database/schema.sql
 ```
 
 Il est actuellement :
 
 ```sql
-PRAGMA foreign_keys = ON;
-
 CREATE TABLE members (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
@@ -760,6 +846,7 @@ CREATE TABLE tasks (
   completed INTEGER NOT NULL DEFAULT 0,
   moment_id INTEGER NOT NULL,
   task_date TEXT NOT NULL,
+  task_time TEXT,
 
   FOREIGN KEY (member_id) REFERENCES members(id),
   FOREIGN KEY (moment_id) REFERENCES moments(id),
@@ -804,176 +891,116 @@ CREATE TABLE config (
   ics_url TEXT NOT NULL,
   max_obtenues INTEGER NOT NULL DEFAULT 3,
   max_obtenues_limit INTEGER NOT NULL DEFAULT 50,
+  default_stars INTEGER NOT NULL DEFAULT 5,
+  family_configured INTEGER NOT NULL DEFAULT 0,
+  last_sync_at TEXT,
+  last_sync_status TEXT,
+  last_sync_message TEXT,
   message_1 TEXT NOT NULL DEFAULT 'Tu es un champion ! 🏆',
   message_2 TEXT NOT NULL DEFAULT 'Quelle journée productive ! 🌟',
   message_3 TEXT NOT NULL DEFAULT 'Tu peux être fier de toi ! 💪',
   message_4 TEXT NOT NULL DEFAULT 'Bravo, continue comme ça ! 🎉',
   message_5 TEXT NOT NULL DEFAULT 'Tu as assuré aujourd''hui ! ⭐'
 );
+
+CREATE TABLE sync_errors (
+  id INTEGER PRIMARY KEY,
+  event_title TEXT NOT NULL,
+  error_message TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 ```
 
-# 23. Régénération de la base de données
+> Les clés étrangères sont activées à l'ouverture de chaque connexion
+> via `PRAGMA foreign_keys = ON` (voir `DatabaseHelper`).
 
-La base SQLite peut être entièrement reconstruite à partir des fichiers sources du projet.
+---
 
-Les deux fichiers de référence sont :
+## 23. Création et peuplement de la base
 
-```
-database/schema.sql
-database/seed.sql
-```
+La base est créée **vide** au tout premier lancement de l'application
+sur un appareil, à partir de `database/schema.sql`.
 
-Le script de reconstruction est :
+Une seule ligne est insérée automatiquement dans `config` :
 
-```
-scripts/reset-db.sh
-```
-
-## Fonctionnement
-
-L'exécution de :
-
-```bash
-bash scripts/reset-db.sh
+```text
+id                = 1
+parent_pin        = '0000'
+ics_url           = ''
 ```
 
-effectue automatiquement les opérations suivantes :
+**Aucune donnée de démonstration n'est injectée.**
 
-- suppression de la base SQLite existante ;
-- création d'une nouvelle base ;
-- exécution de `database/schema.sql` ;
-- injection de `database/seed.sql` ;
-- vérification que les 7 tables attendues ont été créées.
+Le peuplement réel de la base se fait **par la synchronisation ICS**,
+après que l'utilisateur a :
 
-La base générée est :
+1. ajouté les membres de la famille ;
+2. défini les moments de la journée ;
+3. renseigné l'adresse du fichier ICS ;
+4. activé le switch « Configuration terminée ».
 
-```
-family-tasks.db
-```
+Tant que ces étapes ne sont pas franchies, la base ne contient
+aucun membre, aucun moment, aucune tâche.
 
-Aucune suppression manuelle de fichier ou autre opération SQLite n'est nécessaire.
+> Pour le détail du parcours de configuration, voir la page
+> **Premier lancement & configuration**.
 
-## Exemple
+---
 
-```
-$ bash scripts/reset-db.sh
+## 24. Vérification des données
 
-========================================
-Family Tasks — Reset Database
-========================================
+Après une synchronisation, le contenu peut être vérifié avec SQLite.
 
-→ Suppression de la base existante...
-✓ Base supprimée
-
-→ Création du schéma SQLite...
-✓ Schéma créé
-
-→ Injection des données de test...
-✓ Données de test injectées
-
-→ Vérification...
-✓ Tables créées : 7
-
-========================================
-✓ BASE DE DONNÉES RECONSTRUITE
-========================================
-
-Base : /workspaces/family-tasks/family-tasks.db
-```
-
-La commande peut donc être utilisée chaque fois que l'on souhaite repartir d'une base de test propre.
-
-## Automatisation via release.sh
-
-Le script `scripts/release.sh` régénère automatiquement la base avant chaque build. Il n'est donc plus nécessaire de lancer manuellement `reset-db.sh` avant un build Android.
-
-## Vérification des données
-
-Après reconstruction, le contenu peut être vérifié avec SQLite :
+### Comptage par table
 
 ```bash
 sqlite3 family-tasks.db "
-SELECT 'members', COUNT(*) FROM members
-UNION ALL
-SELECT 'moments', COUNT(*) FROM moments
-UNION ALL
-SELECT 'tasks', COUNT(*) FROM tasks
-UNION ALL
-SELECT 'rewards', COUNT(*) FROM rewards
-UNION ALL
-SELECT 'redemptions', COUNT(*) FROM redemptions
-UNION ALL
-SELECT 'reward_contributions', COUNT(*) FROM reward_contributions
-UNION ALL
-SELECT 'config', COUNT(*) FROM config;
+  SELECT 'members',              COUNT(*) FROM members              UNION ALL
+  SELECT 'moments',              COUNT(*) FROM moments              UNION ALL
+  SELECT 'tasks',                COUNT(*) FROM tasks                UNION ALL
+  SELECT 'rewards',              COUNT(*) FROM rewards              UNION ALL
+  SELECT 'redemptions',          COUNT(*) FROM redemptions          UNION ALL
+  SELECT 'reward_contributions', COUNT(*) FROM reward_contributions UNION ALL
+  SELECT 'config',               COUNT(*) FROM config               UNION ALL
+  SELECT 'sync_errors',          COUNT(*) FROM sync_errors;
 "
 ```
 
-Le jeu de données V1 actuel produit :
-
-```
-members|4
-moments|5
-tasks|10
-rewards|4
-redemptions|1
-reward_contributions|8
-config|1
-```
-
-## Vérification des tâches
-
-Les tâches peuvent notamment être vérifiées avec :
+### Vérification des tâches
 
 ```bash
 sqlite3 family-tasks.db "
-SELECT id, ics_uid, title, member_id, completed, task_date
-FROM tasks
-ORDER BY id;
+  SELECT id, ics_uid, title, member_id, completed, task_date, task_time
+  FROM tasks
+  ORDER BY id;
 "
 ```
 
-Cette vérification permet notamment de contrôler :
+Cette vérification permet de contrôler :
 
 - les membres destinataires ;
 - l'état terminé / non terminé ;
-- les dates ;
+- les dates et heures ;
 - les différentes occurrences ICS ;
 - l'absence de doublons.
 
-# 24. Reproductibilité de l'environnement de données
-
-La combinaison suivante constitue la procédure de référence pour reconstruire les données de test :
-
-```
-database/schema.sql
-database/seed.sql
-scripts/reset-db.sh
-```
-
-Le fichier :
-
-```
-family-tasks.db
-```
-
-est la base SQLite générée à partir de ces éléments.
-
-Ainsi, même si la base locale est supprimée ou corrompue, elle peut être recréée à partir du dépôt sans intervention manuelle.
-
-La procédure est volontairement simple :
+### Vérification du statut de synchronisation
 
 ```bash
-bash scripts/reset-db.sh
+sqlite3 family-tasks.db "
+  SELECT last_sync_at, last_sync_status, last_sync_message
+  FROM config
+  WHERE id = 1;
+"
 ```
 
-Le script est donc le point d'entrée recommandé pour repartir d'une base propre.
+---
 
-# 25. État du modèle
+## 25. État du modèle
 
 Le modèle de données est considéré comme la référence de la V1.
 
-```
+```text
 members
 moments
 tasks
@@ -981,32 +1008,22 @@ rewards
 reward_contributions
 redemptions
 config
+sync_errors
 ```
 
 Le modèle reste volontairement minimal.
 
 Les éléments techniques actuellement en place sont :
 
-```
-database/schema.sql
-    ↓
-Schéma SQLite de référence
-
-database/seed.sql
-    ↓
-Jeu de données de test reproductible
-
-scripts/reset-db.sh
-    ↓
-Reconstruction automatique de la base
-
-scripts/release.sh
-    ↓
-Régénération automatique + compilation APK
-
-family-tasks.db
-    ↓
-Base SQLite générée
+```text
+database/schema.sql   ↓   Schéma SQLite de référence
+lib/services/*        ↓   Accès aux tables via services dédiés
+lib/services/ics_service.dart
+                      ↓   Alimentation de tasks et sync_errors
+lib/services/database_helper.dart
+                      ↓   Création de la base au premier lancement
+family-tasks.db       ↓   Base SQLite générée sur l'appareil
 ```
 
-La base de données V1 et son jeu de données de test sont maintenant en place.
+La base de données V1 est en place et son peuplement est assuré par la
+synchronisation ICS et le réglage des paramètres au premier lancement de l'application.
