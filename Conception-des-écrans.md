@@ -722,4 +722,41 @@ Propriétés :
 
 ### Synchronisation ICS
 
-- La synchronisation **aut
+- La synchronisation **automatique** est déclenchée au lancement de l'application si `family_configured = 1` et si une URL ICS est renseignée.
+- La synchronisation **manuelle** est déclenchée par le bouton Synchroniser dans Paramètres.
+- Les tâches non terminées du jour sont supprimées puis recréées depuis les événements ICS.
+- Les tâches terminées sont figées et ne sont pas modifiées.
+- Le statut de la dernière synchronisation est stocké dans `config.last_sync_*` et affiché dans Paramètres.
+- Les erreurs de synchronisation sont journalisées dans `sync_errors` et consultables via « Voir le détail ».
+
+---
+
+## 11. État actuel
+
+| Élément | Statut |
+|---|---|
+| Écran Tâches | 🟢 Fonctionnel (base SQLite) |
+| Écran Réjouissances | 🟢 Fonctionnel (base SQLite) |
+| Écran Paramètres | 🟢 Fonctionnel (base SQLite) |
+| Navigation (menu + tiroir) | 🟢 Fonctionnelle |
+| Protection PIN de l'onglet Paramètres | 🟢 Fonctionnelle |
+| Header centralisé et responsive | 🟢 Fonctionnel |
+| Menu responsive (hauteur) | 🟢 Fonctionnel |
+| Affichage adaptatif des colonnes | 🟢 Fonctionnel |
+| Marges centrées (Réjouissances, Paramètres) | 🟢 Fonctionnelles |
+| Section « État de la famille » | 🟢 Fonctionnelle |
+| Aide ICS dépliable | 🟢 Fonctionnelle |
+| Popup Bravo ! | 🟢 Fonctionnelle |
+| Popup Étoiles empruntées | 🟢 Fonctionnelle |
+| Popup Contribution avec pavé numérique | 🟢 Fonctionnelle |
+| Popup Note (récompense) | 🟢 Fonctionnelle |
+| Popups d'édition (membre, moment, récompense) | 🟢 Fonctionnelles |
+| Saisie PIN | 🟢 Fonctionnelle |
+| Messages d'encouragement (5 champs) | 🟢 Fonctionnels |
+| Gestion des moments (doublons, déplacement) | 🟢 Fonctionnelle |
+| Suppression conditionnelle des membres | 🟢 Fonctionnelle |
+| Limite configurable du nombre de réjouissances | 🟢 Fonctionnelle |
+| Réglage « Étoiles par défaut » | 🟢 Fonctionnel |
+| Statut de synchronisation + journal des erreurs | 🟢 Fonctionnels |
+| Connexion base de données | 🟢 Effectuée |
+| Synchronisation ICS réelle (auto + manuelle) | 🟢 Fonctionnelle |
