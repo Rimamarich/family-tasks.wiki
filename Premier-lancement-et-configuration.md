@@ -12,9 +12,8 @@ synchronisation automatique de l'agenda ICS.
 
 L'application ne contient **aucune donnée au départ**.
 
-Il n'y a ni fichier `seed.sql` exécuté au démarrage, ni jeu de données
-de démonstration. La base est créée **vide**, à l'exception d'une
-unique ligne de configuration par défaut.
+La base est créée **vide**, à l'exception d'une unique ligne de
+configuration par défaut.
 
 C'est **l'utilisateur** qui, lors du premier lancement, remplit les
 éléments indispensables au fonctionnement de la famille. Une fois ces
@@ -174,13 +173,8 @@ tentée.
    `config.last_sync_*`
 7. Affiche un message de résultat
 
-### Limites
-
-- La synchro auto **ne s'exécute qu'une seule fois par lancement**.
-  Il n'y a ni synchro périodique, ni pull-to-refresh sur l'écran
-  Tâches.
-- Pour forcer une synchro, utiliser le bouton **Synchroniser** dans
-  Paramètres → section « Synchronisation ICS ».
+Pour forcer une synchro sans relancer l'application, utiliser le bouton
+**Synchroniser** dans Paramètres → section « Synchronisation ICS ».
 
 ---
 
@@ -242,3 +236,20 @@ moment correspondant...) sont enregistrées dans la table
    → les étoiles s'accumulent
    → les réjouissances peuvent être financées
 ```
+
+---
+
+## 10. À implémenter
+
+Pistes d'amélioration identifiées, non encore réalisées :
+
+- **Pull-to-refresh sur l'écran Tâches** : permettre à l'utilisateur de
+  relancer une synchronisation d'un simple geste, sans passer par les
+  Paramètres.
+- **Bouton de synchronisation sur l'écran Tâches** (ou dans le header) :
+  alternative au pull-to-refresh si le geste n'est pas naturel pour
+  l'utilisateur.
+- **Synchronisation périodique** : relancer automatiquement la synchro
+  à intervalle régulier (par exemple toutes les heures, ou à l'entrée
+  dans un nouveau moment de la journée), pour que les tâches restent à
+  jour même si l'application reste ouverte.
